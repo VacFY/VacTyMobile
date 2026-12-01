@@ -7,6 +7,7 @@ import {
   type Vacuna,
 } from './api';
 import { evaluar, type Causa, type Estado } from './evaluar';
+import { historialDemo, lecturaDemo, LOTES_DEMO, MODO_LOCAL, TERMOS_DEMO, VACUNAS_DEMO } from './local';
 import { detenerMonitor, fijarTermoMonitor, iniciarMonitor, type EstadoMonitor } from './monitor';
 import { borrarCredenciales, guardarCredenciales, leerCredenciales } from './sesion';
 import { cargar, CLAVES, guardar } from './storage';
@@ -114,7 +115,23 @@ export function VactyProvider({ children }: { children: ReactNode }) {
   const historial = useMemo(() => (hist.c === contenedor ? hist.puntos : []), [hist, contenedor]);
   const perfil = useMemo(() => (termo ? perfilDeTermo(termo) : null), [termo]);
   const ev = lectura && perfil ? evaluar(lectura.temperatura, perfil) : { estado: 'ok' as Estado, causa: null as Causa };
-  const sensorActivo = wsAbierto && !!lectura && ahora - lectura.ts < SENSOR_INACTIVO_MS;
+  // En modo local el "enlace" con el sensor es el propio simulador.
+  const enlace = MODO_LOCAL ? sesion === 'dentro' && !!contenedor : wsAbierto;
+  const sensorActivo = enlace && !!lectura && ahora - lectura.ts < SENSOR_INACTIVO_MS;
+
+  // Carga los datos de ejemplo. Se llama al entrar, nunca durante el render.
+  const sembrarDemo = useCallback(() => {
+    const puntos = historialDemo();
+    const c = TERMOS_DEMO[0].contenedor;
+    setTermos(TERMOS_DEMO);
+    setVacunas(VACUNAS_DEMO);
+    setLotes(LOTES_DEMO);
+    setActivo(c);
+    guardar(CLAVES.termo, c);
+    setHist({ c, puntos });
+    setUltima({ c, l: puntos[puntos.length - 1] });
+    setTermosListos(true);
+  }, []);
 
   // Arranque: datos guardados y reinicio de sesion automatico.
   useEffect(() => {
@@ -132,7 +149,15 @@ export function VactyProvider({ children }: { children: ReactNode }) {
         rolRef.current = guardado.rol;
       }
       const c = await leerCredenciales();
-      if (!c) {
+      if (MODO_LOCAL) {
+        // Sin servidor: si hay credenciales guardadas se entra directo, con datos de ejemplo.
+        if (c) {
+          setUsuario({ dni: c.dni, rol: 'ENFERMERA', nombre: 'Enfermera demo' });
+          rolRef.current = 'ENFERMERA';
+          sembrarDemo();
+        }
+        setSesion(c ? 'dentro' : 'fuera');
+      } else if (!c) {
         setSesion('fuera');
       } else {
         try {
@@ -145,7 +170,7 @@ export function VactyProvider({ children }: { children: ReactNode }) {
       }
       setListo(true);
     })();
-  }, []);
+  }, [sembrarDemo]);
 
   useEffect(() => {
     const id = setInterval(() => setAhora(Date.now()), 3000);
@@ -153,6 +178,11 @@ export function VactyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const recargarTermos = useCallback(async () => {
+    if (MODO_LOCAL) {
+      setTermos(TERMOS_DEMO);
+      setTermosListos(true);
+      return;
+    }
     try {
       const lista = await conSesion(url, () => (rolRef.current === 'SUPERVISOR' ? todosLosTermos(url) : misTermos(url)));
       lista.sort((a, b) => a.contenedor.localeCompare(b.contenedor, 'es', { numeric: true }));
@@ -168,6 +198,7 @@ export function VactyProvider({ children }: { children: ReactNode }) {
   // Al entrar: perfil (rol y nombre), termos y catalogo de vacunas; luego los termos cada minuto.
   useEffect(() => {
     if (sesion !== 'dentro') return;
+    if (MODO_LOCAL) return;
     let vigente = true;
     (async () => {
       try {
@@ -218,19 +249,34 @@ export function VactyProvider({ children }: { children: ReactNode }) {
   // Al cambiar de termo: su historial local guardado en el celular.
   useEffect(() => {
     if (!contenedor) return;
+    fijarTermoMonitor(contenedor);
+    if (MODO_LOCAL) return;
     let vigente = true;
     cargar<Lectura[]>(`${CLAVES.historial}.${contenedor}`, []).then(
       (puntos) => vigente && setHist((h) => (h.c === contenedor && h.puntos.length ? h : { c: contenedor, puntos })),
     );
-    fijarTermoMonitor(contenedor);
     return () => {
       vigente = false;
     };
   }, [contenedor]);
 
+  // Modo local: una lectura simulada nueva cada 5 segundos.
+  useEffect(() => {
+    if (!MODO_LOCAL || sesion !== 'dentro' || !contenedor) return;
+    const id = setInterval(() => {
+      const l = lecturaDemo();
+      setUltima({ c: contenedor, l });
+      setHist((h) => ({
+        c: contenedor,
+        puntos: [...(h.c === contenedor ? h.puntos : []), l].slice(-MAX_HISTORIAL),
+      }));
+    }, 5000);
+    return () => clearInterval(id);
+  }, [sesion, contenedor]);
+
   // Datos en vivo y alertas del servidor (el backend solo envia lo de mis termos).
   useEffect(() => {
-    if (sesion !== 'dentro') return;
+    if (sesion !== 'dentro' || MODO_LOCAL) return;
     const cierraDevice = conectarWS(
       url,
       '/ws/device',
@@ -287,6 +333,11 @@ export function VactyProvider({ children }: { children: ReactNode }) {
   // Lotes del termo activo (en el servidor).
   const recargarLotes = useCallback(async () => {
     if (!contenedor) return;
+    if (MODO_LOCAL) {
+      setLotes(LOTES_DEMO.filter((l) => l.contenedor === contenedor));
+      setLotesCargando(false);
+      return;
+    }
     setLotesCargando(true);
     try {
       const lista = await conSesion(url, () => lotesDelTermo(url, contenedor));
@@ -306,7 +357,10 @@ export function VactyProvider({ children }: { children: ReactNode }) {
   // Servicio en segundo plano: vive mientras haya sesion y el monitoreo este activado.
   useEffect(() => {
     let vigente = true;
-    if (sesion === 'dentro' && monitoreo) {
+    if (MODO_LOCAL) {
+      // Sin backend no hay servicio de vigilancia que mantener.
+      detenerMonitor().then(() => vigente && setEstadoMonitor('no-soportado'));
+    } else if (sesion === 'dentro' && monitoreo) {
       iniciarMonitor(url).then((e) => vigente && setEstadoMonitor(e));
     } else {
       detenerMonitor().then(() => vigente && setEstadoMonitor('inactivo'));
@@ -332,11 +386,28 @@ export function VactyProvider({ children }: { children: ReactNode }) {
     listo,
     sesion,
     entrar: async (dni, password, nuevaUrl) => {
+      const d = dni.trim();
+      if (MODO_LOCAL) {
+        // Sin servidor: cualquier DNI y contraseña sirven; solo se guardan en el celular.
+        if (d.length < 4) return 'Escribe un DNI de al menos 4 caracteres.';
+        if (password.length < 4) return 'La contraseña debe tener al menos 4 caracteres.';
+        await guardarCredenciales({ dni: d, password });
+        const u: Usuario = { dni: d, rol: 'ENFERMERA', nombre: 'Enfermera demo' };
+        setUsuario(u);
+        rolRef.current = u.rol;
+        guardar(CLAVES.usuario, u);
+        sembrarDemo();
+        setSesion('dentro');
+        return null;
+      }
       const base = nuevaUrl.trim();
       try {
         await iniciarSesion(base, dni.trim(), password);
       } catch (e) {
-        return e instanceof ApiError ? 'DNI o contraseña incorrectos' : 'No se pudo conectar con el servidor. Revisa la URL y tu red.';
+        if (!(e instanceof ApiError)) return 'No se pudo conectar con el servidor. Revisa la URL y tu red.';
+        // Un 5xx es el servidor caido o arrancando, no una credencial equivocada.
+        if (e.status >= 500) return 'El servidor no está disponible. Puede estar arrancando: reintenta en un minuto.';
+        return 'DNI o contraseña incorrectos';
       }
       await guardarCredenciales({ dni: dni.trim(), password });
       setUrl(base);
@@ -346,7 +417,7 @@ export function VactyProvider({ children }: { children: ReactNode }) {
       return null;
     },
     salir: () => {
-      cerrarSesionServidor(url);
+      if (!MODO_LOCAL) cerrarSesionServidor(url);
       borrarCredenciales();
       conocidas.current.clear();
       setAlertas([]);
@@ -365,6 +436,11 @@ export function VactyProvider({ children }: { children: ReactNode }) {
     termosListos,
     elegirTermo,
     vincular: async (codigo, clave) => {
+      if (MODO_LOCAL) {
+        const c = codigo.trim().toUpperCase() || TERMOS_DEMO[0].contenedor;
+        elegirTermo(c);
+        return `Modo local: se seleccionó el termo ${c}.`;
+      }
       const r = await conSesion(url, () => vincularTermo(url, codigo.trim(), clave.trim()));
       elegirTermo(r.contenedor);
       await recargarTermos();
@@ -372,6 +448,7 @@ export function VactyProvider({ children }: { children: ReactNode }) {
       return r.nuevaAsignacion ? `${nombre} quedó vinculado a tu cuenta.` : `${nombre} ya estaba vinculado a tu cuenta.`;
     },
     entregar: async (c) => {
+      if (MODO_LOCAL) return;
       await conSesion(url, () => entregarTermo(url, c));
       await recargarTermos();
     },
@@ -384,19 +461,37 @@ export function VactyProvider({ children }: { children: ReactNode }) {
     },
     estadoMonitor,
     lectura,
-    servidorConectado: wsAbierto,
+    servidorConectado: enlace,
     sensorActivo,
     estado: ev.estado,
     causa: ev.causa,
     historial,
     alertas: alertasVisibles,
     reconocer: (id) => {
+      if (MODO_LOCAL) {
+        setAlertas((prev) => prev.map((x) => (x.id === id ? { ...x, status: 'ACKNOWLEDGED' as const } : x)));
+        return;
+      }
       conSesion(url, () => reconocerAlerta(url, id))
         .then((a) => setAlertas((prev) => prev.map((x) => (x.id === id ? a : x))))
         .catch(() => {});
     },
     cargarLecturas: (desde, hasta) => {
       if (!contenedor) return Promise.resolve([]);
+      if (MODO_LOCAL) {
+        const fin = hasta ? hasta.getTime() : Date.now();
+        return Promise.resolve(
+          historial
+            .filter((l) => l.ts >= desde.getTime() && l.ts <= fin)
+            .map((l, i) => ({
+              id: i + 1,
+              contenedor,
+              temperatura: l.temperatura,
+              humedad: l.humedad,
+              receivedAt: new Date(l.ts).toISOString(),
+            })),
+        );
+      }
       return conSesion(url, () => listarLecturas(url, contenedor, desde, hasta));
     },
     lotes,
@@ -404,6 +499,21 @@ export function VactyProvider({ children }: { children: ReactNode }) {
     recargarLotes,
     agregarLote: async (l) => {
       if (!contenedor) return 'Primero elige un termo.';
+      if (MODO_LOCAL) {
+        const vac = VACUNAS_DEMO.find((v) => v.id === l.vaccineId) ?? VACUNAS_DEMO[0];
+        const nuevo: LoteServidor = {
+          id: Math.max(0, ...lotes.map((x) => x.id)) + 1,
+          contenedor,
+          vaccine: vac,
+          lotNumber: l.lotNumber,
+          expiryDate: l.expiryDate,
+          vials: l.vials,
+          doses: null,
+          status: 'ACTIVE',
+        };
+        setLotes((ls) => [...ls, nuevo]);
+        return null;
+      }
       try {
         const nuevo = await conSesion(url, () => registrarLote(url, { contenedor, ...l }));
         setLotes((ls) => [...ls, nuevo]);
@@ -414,6 +524,10 @@ export function VactyProvider({ children }: { children: ReactNode }) {
       }
     },
     cerrarLoteId: async (id, status, motivo) => {
+      if (MODO_LOCAL) {
+        setLotes((ls) => ls.filter((x) => x.id !== id));
+        return null;
+      }
       try {
         await conSesion(url, () => cerrarLote(url, id, status, motivo));
         setLotes((ls) => ls.filter((x) => x.id !== id));

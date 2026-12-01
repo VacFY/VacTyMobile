@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Aviso } from '../components/Aviso';
 import { VactyProvider, useVacty } from '../lib/estado';
 import { useTema } from '../lib/theme';
 
@@ -40,6 +41,7 @@ export default function Raiz() {
       <VactyProvider>
         <StatusBar style="auto" />
         <Rutas />
+        <Aviso />
       </VactyProvider>
     </SafeAreaProvider>
   );

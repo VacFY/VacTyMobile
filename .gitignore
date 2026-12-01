@@ -31,6 +31,9 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
+.env.*
+!.env.example
 .env*.local
 
 # typescript
@@ -42,3 +45,7 @@ yarn-error.*
 
 # APK compilado en local (se reparte aparte, no va al repositorio)
 *.apk
+
+# Cloudflare Workers: estado local de wrangler y variables de desarrollo
+.wrangler/
+.dev.vars

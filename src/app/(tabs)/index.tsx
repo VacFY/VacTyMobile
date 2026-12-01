@@ -3,10 +3,11 @@ import { router } from 'expo-router';
 import { Text, View } from 'react-native';
 import { AlertaFila } from '../../components/AlertaFila';
 import { Grafico } from '../../components/Grafico';
+import { Pronostico } from '../../components/Pronostico';
 import { Aparecer, Boton, Divisor, Fila, Pantalla, Punto, Seccion, Skeleton, T } from '../../components/ui';
 import { Vial } from '../../components/Vial';
 import { useSuave } from '../../lib/anim';
-import { estadoDe, tendencia } from '../../lib/evaluar';
+import { estadoDe } from '../../lib/evaluar';
 import { useVacty } from '../../lib/estado';
 import { hace } from '../../lib/formato';
 import { detectarCortes } from '../../lib/historial';
@@ -24,7 +25,6 @@ export default function Monitor() {
 
   const abiertas = alertas.filter((a) => a.contenedor === termo.contenedor && a.status !== 'RESOLVED');
   const otrasAbiertas = alertas.filter((a) => a.contenedor !== termo.contenedor && a.status === 'ACTIVE').length;
-  const alertaTemprana = estado !== 'alerta' ? tendencia(historial, perfil) : null;
   const porVencer = lotes.filter((l) => estadoDe(l) === 'porVencer').length;
   const vencidos = lotes.filter((l) => estadoDe(l) === 'vencido').length;
   const hayHumedad = lectura && !Number.isNaN(lectura.humedad);
@@ -117,22 +117,9 @@ export default function Monitor() {
         </Aparecer>
       )}
 
-      {alertaTemprana && (
-        <Aparecer i={2}>
-          <View style={{ flexDirection: 'row', gap: 14 }}>
-            <View style={{ width: 4, borderRadius: 2, backgroundColor: t.precaucion }} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <T v="subtitulo" style={{ color: t.precaucion }}>
-                Alerta temprana · {alertaTemprana.causa === 'frio' ? 'baja' : 'sube'} {Math.abs(alertaTemprana.pendiente).toFixed(1)} °C/min
-              </T>
-              <T v="cuerpo" c="sub">
-                Podría salir de rango en ~{Math.max(1, Math.round(alertaTemprana.minutosAlLimite))} min.{' '}
-                {alertaTemprana.causa === 'frio' ? 'Revisa que los paquetes fríos no toquen las vacunas.' : 'Protege el termo del calor.'}
-              </T>
-            </View>
-          </View>
-        </Aparecer>
-      )}
+      <Aparecer i={2}>
+        <Pronostico perfil={perfil} lectura={lectura} historial={historial} />
+      </Aparecer>
 
       <Aparecer i={3}>
         <Seccion titulo="Últimos 5 minutos">

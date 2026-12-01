@@ -8,6 +8,7 @@ import { Aparecer, Boton, Campo, T } from '../components/ui';
 import { Vial } from '../components/Vial';
 import { conAlfa } from '../lib/anim';
 import { useVacty } from '../lib/estado';
+import { MODO_LOCAL } from '../lib/local';
 import { F, MARCA, useTema } from '../lib/theme';
 
 export default function Login() {
@@ -60,7 +61,7 @@ export default function Login() {
           <Aparecer i={2} style={{ gap: 18 }}>
             <Campo oscuro icono="id-card" etiqueta="DNI" placeholder="12345678" value={dni} onChangeText={setDni} keyboardType="number-pad" />
             <Campo oscuro icono="lock-closed" etiqueta="Contraseña" placeholder="••••••••" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" />
-            {avanzado && <Campo oscuro icono="server" etiqueta="Servidor" value={servidor} onChangeText={setServidor} autoCapitalize="none" autoCorrect={false} keyboardType="url" />}
+            {avanzado && !MODO_LOCAL && <Campo oscuro icono="server" etiqueta="Servidor" value={servidor} onChangeText={setServidor} autoCapitalize="none" autoCorrect={false} keyboardType="url" />}
             {!!error && (
               <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                 <Ionicons name="alert-circle" size={18} color="#FF8A7E" />
@@ -69,10 +70,16 @@ export default function Login() {
             )}
           </Aparecer>
           <Aparecer i={3} style={{ gap: 14 }}>
-            <Boton titulo={cargando ? 'Entrando…' : 'Entrar'} icono="arrow-forward" onPress={enviar} deshabilitado={cargando || !dni.trim() || !password || !servidor.trim()} />
-            <Text onPress={() => setAvanzado((v) => !v)} style={{ textAlign: 'center', fontFamily: F.med, fontSize: 13, color: t.subHero }}>
-              {avanzado ? 'Ocultar servidor' : 'Cambiar servidor'}
-            </Text>
+            <Boton titulo={cargando ? 'Entrando…' : 'Entrar'} icono="arrow-forward" onPress={enviar} deshabilitado={cargando || !dni.trim() || !password || (!MODO_LOCAL && !servidor.trim())} />
+            {MODO_LOCAL ? (
+              <Text style={{ textAlign: 'center', fontFamily: F.med, fontSize: 13, color: t.subHero }}>
+                Modo local: cualquier DNI y contraseña funcionan. Los datos no salen del celular.
+              </Text>
+            ) : (
+              <Text onPress={() => setAvanzado((v) => !v)} style={{ textAlign: 'center', fontFamily: F.med, fontSize: 13, color: t.subHero }}>
+                {avanzado ? 'Ocultar servidor' : 'Cambiar servidor'}
+              </Text>
+            )}
           </Aparecer>
         </ScrollView>
       </KeyboardAvoidingView>
