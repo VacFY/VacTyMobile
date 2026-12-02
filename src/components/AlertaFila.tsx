@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import type { AlertaServidor } from '../lib/api';
+import { esInvestigable, type AlertaServidor } from '../lib/api';
 import { hace } from '../lib/formato';
 import { F, useTema } from '../lib/theme';
 import { Punto, T } from './ui';
@@ -11,14 +11,16 @@ const TITULO: Record<AlertaServidor['type'], string> = {
   INVALID_READING: 'Lectura inválida',
   LOT_EXPIRING: 'Lote por vencer',
   LOT_EXPIRED: 'Lote vencido',
+  RISK_FORECAST: 'Aviso preventivo',
 };
 const ESTADO = { ACTIVE: 'Sin atender', ACKNOWLEDGED: 'Vista', RESOLVED: 'Resuelta' } as const;
 
 // Una alerta como linea de una cronologia: franja de color, texto y hora. Sin recuadro.
-export function AlertaFila({ a, onReconocer, ultimo }: { a: AlertaServidor; onReconocer?: (id: number) => void; ultimo?: boolean }) {
+export function AlertaFila({ a, onReconocer, onInvestigar, ultimo }: { a: AlertaServidor; onReconocer?: (id: number) => void; onInvestigar?: (a: AlertaServidor) => void; ultimo?: boolean }) {
   const t = useTema();
   const resuelta = a.status === 'RESOLVED';
   const nivel = a.severity === 'CRITICAL' ? 'alerta' : 'precaucion';
+  const preventiva = a.type === 'RISK_FORECAST';
   const color = resuelta ? t.sub : t[nivel];
   return (
     <View style={{ flexDirection: 'row', gap: 14, paddingVertical: 16, borderBottomWidth: ultimo ? 0 : StyleSheet.hairlineWidth, borderBottomColor: t.borde, opacity: resuelta ? 0.7 : 1 }}>
@@ -27,7 +29,7 @@ export function AlertaFila({ a, onReconocer, ultimo }: { a: AlertaServidor; onRe
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           {a.status === 'ACTIVE' && <Punto color={color} pulso />}
           <Text style={{ fontFamily: F.bold, fontSize: 16, color, flex: 1 }}>
-            {a.severity === 'CRITICAL' && !resuelta ? 'Crítica · ' : ''}
+            {preventiva && !resuelta ? 'Pronóstico · ' : a.severity === 'CRITICAL' && !resuelta ? 'Crítica · ' : ''}
             {a.title || TITULO[a.type] || 'Alerta'}
           </Text>
           <T v="chico" c="sub">{ESTADO[a.status]}</T>
@@ -37,11 +39,18 @@ export function AlertaFila({ a, onReconocer, ultimo }: { a: AlertaServidor; onRe
           <T v="chico" c="sub">Lotes: {a.affectedLots.map((l) => `${l.vaccine} ${l.lotNumber}`).join(', ')}</T>
         )}
         <T v="chico" c="sub">{hace(a.startedAt)}</T>
-        {a.status === 'ACTIVE' && onReconocer && (
-          <Pressable onPress={() => onReconocer(a.id)} hitSlop={10} style={{ alignSelf: 'flex-start', marginTop: 6, borderBottomWidth: 2, borderBottomColor: t.primario }}>
-            <Text style={{ fontFamily: F.bold, fontSize: 14, color: t.texto }}>Marcar como vista</Text>
-          </Pressable>
-        )}
+        <View style={{ flexDirection: 'row', gap: 22, flexWrap: 'wrap' }}>
+          {a.status === 'ACTIVE' && onReconocer && (
+            <Pressable onPress={() => onReconocer(a.id)} hitSlop={10} style={{ alignSelf: 'flex-start', marginTop: 6, borderBottomWidth: 2, borderBottomColor: t.primario }}>
+              <Text style={{ fontFamily: F.bold, fontSize: 14, color: t.texto }}>Marcar como vista</Text>
+            </Pressable>
+          )}
+          {onInvestigar && esInvestigable(a) && (
+            <Pressable onPress={() => onInvestigar(a)} hitSlop={10} style={{ alignSelf: 'flex-start', marginTop: 6, borderBottomWidth: 2, borderBottomColor: t.borde }}>
+              <Text style={{ fontFamily: F.bold, fontSize: 14, color: t.texto }}>Investigar</Text>
+            </Pressable>
+          )}
+        </View>
       </View>
     </View>
   );

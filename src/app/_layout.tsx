@@ -25,6 +25,9 @@ function Rutas() {
         <Stack.Screen name="termos" />
         <Stack.Screen name="lote/[id]" />
         <Stack.Screen name="historial-completo" />
+        <Stack.Screen name="incidente/[id]" />
+        <Stack.Screen name="jornada" />
+        <Stack.Screen name="informe/[id]" />
       </Stack.Protected>
     </Stack>
   );

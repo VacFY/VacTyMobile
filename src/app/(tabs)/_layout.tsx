@@ -10,6 +10,7 @@ export default function TabsLayout() {
     <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <BarraFlotante {...props} />}>
       <Tabs.Screen name="index" options={{ title: 'Monitor' }} />
       <Tabs.Screen name="historial" options={{ title: 'Historial' }} />
+      <Tabs.Screen name="incidentes" options={{ title: 'Incidentes' }} />
       <Tabs.Screen name="lotes" options={{ title: 'Lotes' }} />
       <Tabs.Screen name="ajustes" options={{ title: 'Ajustes' }} />
     </Tabs>

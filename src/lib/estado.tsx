@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Vibration } from 'react-native';
 import {
-  ApiError, cerrarLote, cerrarSesionServidor, conectarWS, conSesion, entregarTermo, esDeLote, iniciarSesion, leerTelemetria,
+  ApiError, cerrarLote, cerrarSesionServidor, conectarWS, conSesion, entregarTermo, esDeLote, esPreventiva, iniciarSesion, leerTelemetria,
   listarAlertas, listarLecturas, listarVacunas, lotesDelTermo, misTermos, obtenerPerfil, reconocerAlerta, registrarLote,
   todosLosTermos, vincularTermo, type AlertaServidor, type Lectura, type LecturaServidor, type LoteServidor, type Rol, type Termo,
   type Vacuna,
@@ -17,7 +17,8 @@ export type Sesion = 'cargando' | 'fuera' | 'dentro';
 export type Vvm = 'utilizable' | 'descartar';
 type Usuario = { dni: string; rol: Rol; nombre: string | null };
 
-const URL_DEFECTO = process.env.EXPO_PUBLIC_API_URL ?? 'https://vacfybackend.onrender.com';
+// Backend desplegado en la VM (nginx + HTTPS). Se puede cambiar con EXPO_PUBLIC_API_URL.
+const URL_DEFECTO = process.env.EXPO_PUBLIC_API_URL ?? 'https://130.131.98.235';
 const MAX_HISTORIAL = 2000;
 const ESPACIO_HISTORIAL_MS = 5000;
 const SENSOR_INACTIVO_MS = 15000;
@@ -136,7 +137,10 @@ export function VactyProvider({ children }: { children: ReactNode }) {
   // Arranque: datos guardados y reinicio de sesion automatico.
   useEffect(() => {
     (async () => {
-      const u = await cargar(CLAVES.url, URL_DEFECTO);
+      // Las instalaciones anteriores guardaron el servidor de Render, que ya no se usa: pasan solas a la VM.
+      const guardada = await cargar(CLAVES.url, URL_DEFECTO);
+      const u = /onrender\.com/i.test(guardada) ? URL_DEFECTO : guardada;
+      if (u !== guardada) guardar(CLAVES.url, u);
       setUrl(u);
       setActivo(await cargar<string | null>(CLAVES.termo, null));
       setMonitoreo(await cargar(CLAVES.monitoreo, true));
@@ -242,7 +246,9 @@ export function VactyProvider({ children }: { children: ReactNode }) {
     if (conocidas.current.has(a.id)) return;
     conocidas.current.add(a.id);
     if (a.status === 'ACTIVE' && !esDeLote(a)) {
-      Vibration.vibrate(a.severity === 'CRITICAL' ? [0, 800, 300, 800, 300, 800, 300, 800] : [0, 600, 300, 600]);
+      // El aviso preventivo vibra corto: la temperatura todavía está en rango.
+      if (esPreventiva(a)) Vibration.vibrate([0, 250]);
+      else Vibration.vibrate(a.severity === 'CRITICAL' ? [0, 800, 300, 800, 300, 800, 300, 800] : [0, 600, 300, 600]);
     }
   }, []);
 

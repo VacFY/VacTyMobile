@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { AlertaFila } from '../../components/AlertaFila';
 import { Grafico } from '../../components/Grafico';
@@ -8,7 +9,11 @@ import { Aparecer, Boton, Divisor, Fila, Pantalla, Punto, Seccion, Skeleton, T }
 import { Vial } from '../../components/Vial';
 import { useSuave } from '../../lib/anim';
 import { estadoDe } from '../../lib/evaluar';
-import { useVacty } from '../../lib/estado';
+import { mensajeError, useVacty } from '../../lib/estado';
+import { abrirIncidente, listarJornadas, type Jornada } from '../../lib/inteligencia';
+import { MODO_LOCAL } from '../../lib/local';
+import { avisar } from '../../lib/aviso';
+import type { AlertaServidor } from '../../lib/api';
 import { hace } from '../../lib/formato';
 import { detectarCortes } from '../../lib/historial';
 import { F, useTema } from '../../lib/theme';
@@ -19,8 +24,43 @@ const VENTANA_MS = 5 * 60_000;
 
 export default function Monitor() {
   const t = useTema();
-  const { perfil, termo, termos, lectura, servidorConectado, sensorActivo, estado, causa, historial, lotes, alertas, reconocer } = useVacty();
+  const { url, perfil, termo, termos, lectura, servidorConectado, sensorActivo, estado, causa, historial, lotes, alertas, reconocer } = useVacty();
   const temp = useSuave(lectura ? lectura.temperatura : 0, 700);
+  const contenedor = termo?.contenedor ?? null;
+  const [jornada, setJornada] = useState<Jornada | null | undefined>(undefined);
+  // Fin de la ventana del gráfico: avanza solo cada 5 s y con cada lectura, sin leer el reloj durante el render.
+  const [reloj, setReloj] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setReloj(Date.now()), 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Jornada abierta del termo (para el acceso de arriba).
+  useFocusEffect(
+    useCallback(() => {
+      if (!contenedor || MODO_LOCAL) return;
+      let vivo = true;
+      listarJornadas(url, contenedor)
+        .then((js) => vivo && setJornada(js.find((j) => j.status === 'ABIERTA') ?? null))
+        .catch(() => vivo && setJornada(undefined));
+      return () => {
+        vivo = false;
+      };
+    }, [url, contenedor]),
+  );
+
+  const investigar = useCallback(
+    async (a: AlertaServidor) => {
+      try {
+        const exp = await abrirIncidente(url, a.id);
+        router.push(`/incidente/${exp.incident.id}`);
+      } catch (e) {
+        avisar(`No se pudo abrir el incidente: ${mensajeError(e)}`);
+      }
+    },
+    [url],
+  );
+
   if (!perfil || !termo) return null;
 
   const abiertas = alertas.filter((a) => a.contenedor === termo.contenedor && a.status !== 'RESOLVED');
@@ -30,7 +70,7 @@ export default function Monitor() {
   const hayHumedad = lectura && !Number.isNaN(lectura.humedad);
   const color = t[estado];
 
-  const hasta = Date.now();
+  const hasta = Math.max(reloj, lectura?.ts ?? 0, historial.length ? historial[historial.length - 1].ts : 0);
   const reciente = historial.filter((h) => h.ts >= hasta - VENTANA_MS).map((h) => ({ ts: h.ts, v: h.temperatura }));
   // El registro local solo se llena con la app abierta: la ventana empieza en la primera lectura que tenemos,
   // para no confundir "la app no estaba grabando" con "el sensor no envio".
@@ -111,7 +151,7 @@ export default function Monitor() {
         <Aparecer i={2}>
           <Seccion titulo={abiertas.length === 1 ? 'Una alerta abierta' : `${abiertas.length} alertas abiertas`}>
             {abiertas.map((a, i) => (
-              <AlertaFila key={a.id} a={a} onReconocer={reconocer} ultimo={i === abiertas.length - 1} />
+              <AlertaFila key={a.id} a={a} onReconocer={reconocer} onInvestigar={MODO_LOCAL ? undefined : investigar} ultimo={i === abiertas.length - 1} />
             ))}
           </Seccion>
         </Aparecer>
@@ -120,6 +160,19 @@ export default function Monitor() {
       <Aparecer i={2}>
         <Pronostico perfil={perfil} lectura={lectura} historial={historial} />
       </Aparecer>
+
+      {!MODO_LOCAL && jornada !== undefined && (
+        <Aparecer i={3}>
+          <Fila
+            icono="calendar"
+            color={jornada ? 'ok' : undefined}
+            titulo={jornada ? `Jornada abierta · ${jornada.establecimiento}` : 'Abrir jornada de vacunación'}
+            detalle={jornada ? 'Toca para registrar las dosis y cerrarla' : 'Al cerrarla sale el informe del día'}
+            onPress={() => router.push('/jornada')}
+            ultimo
+          />
+        </Aparecer>
+      )}
 
       <Aparecer i={3}>
         <Seccion titulo="Últimos 5 minutos">

@@ -11,15 +11,13 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://vacfybackend.onrender.com",
-        "EXPO_PUBLIC_AI_PROXY_URL": "https://vacty-ia.vacty-ia-predict.workers.dev"
+        "EXPO_PUBLIC_API_URL": "https://130.131.98.235"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://vacfybackend.onrender.com",
-        "EXPO_PUBLIC_AI_PROXY_URL": "https://vacty-ia.vacty-ia-predict.workers.dev"
+        "EXPO_PUBLIC_API_URL": "https://130.131.98.235"
       }
     }
   }

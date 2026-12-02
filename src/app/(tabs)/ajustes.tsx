@@ -1,10 +1,9 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, AppState, Platform, Switch, View } from 'react-native';
 import { Aparecer, Boton, Fila, Pantalla, Punto, Seccion, T } from '../../components/ui';
-import { useVacty } from '../../lib/estado';
-import { configIA, etiquetaIA, probarIA } from '../../lib/ia';
+import { mensajeError, useVacty } from '../../lib/estado';
+import { estadoIA, type EstadoIA } from '../../lib/inteligencia';
 import { MODO_LOCAL } from '../../lib/local';
 import { abrirAjustesAlertas, abrirAjustesBateria, alertasSilenciadas, bateriaOptimizada, ESPERA_PRUEBA_S, probarAlarma } from '../../lib/monitor';
 import { useTema } from '../../lib/theme';
@@ -24,8 +23,8 @@ export default function Ajustes() {
   const [bateria, setBateria] = useState(false);
   const [silenciadas, setSilenciadas] = useState(false);
   const [probandoIA, setProbandoIA] = useState(false);
-  const [resultadoIA, setResultadoIA] = useState<{ ok: boolean; texto: string } | null>(null);
-  const ia = configIA();
+  const [ia, setIa] = useState<EstadoIA | null>(null);
+  const [errorIA, setErrorIA] = useState('');
 
   // Se revisa otra vez al volver de los ajustes del celular. El canal de alertas existe desde que arranca el monitoreo.
   useEffect(() => {
@@ -43,17 +42,35 @@ export default function Ajustes() {
     Alert.alert('Prueba de alarma', `Sonará en ${ESPERA_PRUEBA_S} segundos. Sal de la app o bloquea el celular para comprobar que suena y aparece en las notificaciones.`);
   };
 
-  const probarConexionIA = async () => {
+  // La IA vive en el servidor: la app solo consulta si está activa (no tiene ninguna clave).
+  const consultarIA = async () => {
+    if (MODO_LOCAL) return;
     setProbandoIA(true);
-    setResultadoIA(null);
+    setErrorIA('');
     try {
-      setResultadoIA({ ok: true, texto: await probarIA() });
+      setIa(await estadoIA(url));
     } catch (e) {
-      setResultadoIA({ ok: false, texto: e instanceof Error ? e.message : 'No se pudo conectar con la IA.' });
+      setIa(null);
+      setErrorIA(mensajeError(e));
     } finally {
       setProbandoIA(false);
     }
   };
+
+  useEffect(() => {
+    if (MODO_LOCAL) return;
+    let vivo = true;
+    estadoIA(url)
+      .then((e) => {
+        if (vivo) setIa(e);
+      })
+      .catch((e) => {
+        if (vivo) setErrorIA(mensajeError(e));
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [url]);
 
   const textoMonitor = MODO_LOCAL
     ? 'Desactivado: el modo local no vigila en segundo plano'
@@ -110,37 +127,31 @@ export default function Ajustes() {
         <Seccion titulo="Inteligencia artificial">
           <Fila
             icono="sparkles"
-            titulo={ia ? etiquetaIA(ia) : 'Sin configurar'}
+            titulo={MODO_LOCAL ? 'No disponible en modo local' : ia ? (ia.aiEnabled ? `Activa · ${ia.model}` : 'Apagada en el servidor') : probandoIA ? 'Consultando…' : 'Sin respuesta del servidor'}
             detalle={
-              ia
-                ? ia.proveedor === 'proxy'
-                  ? 'Explica el pronóstico bajo demanda'
-                  : 'Explica el pronóstico · clave de demo incluida en la app'
-                : 'Añade EXPO_PUBLIC_GEMINI_API_KEY o EXPO_PUBLIC_MISTRAL_API_KEY'
+              MODO_LOCAL
+                ? 'La IA funciona desde el servidor'
+                : ia
+                  ? ia.aiEnabled
+                    ? 'Explica el pronóstico, pregunta en los incidentes y redacta informes. No decide sobre las vacunas.'
+                    : `${ia.reason ?? 'Desactivada.'} Todo funciona con plantillas.`
+                  : errorIA || 'La IA vive en el servidor: la app no guarda ninguna clave.'
             }
-            ultimo={!ia}
+            derecha={ia ? <Estado color={ia.aiEnabled ? t.ok : t.sub} texto={ia.aiEnabled ? 'Activa' : 'Apagada'} /> : undefined}
+            ultimo={!(ia && usuario?.rol === 'SUPERVISOR' && ia.monthlyBudgetUsd != null)}
           />
-          {ia && (
-            <View style={{ gap: 10, marginTop: 8 }}>
-              <Boton
-                titulo={probandoIA ? 'Probando…' : 'Probar conexión con IA'}
-                icono="flask"
-                variante="texto"
-                onPress={probarConexionIA}
-                deshabilitado={probandoIA}
-              />
-              {resultadoIA && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Ionicons
-                    name={resultadoIA.ok ? 'checkmark-circle' : 'alert-circle'}
-                    size={18}
-                    color={resultadoIA.ok ? t.ok : t.alerta}
-                  />
-                  <T v="chico" c={resultadoIA.ok ? 'ok' : 'alerta'} style={{ flex: 1 }}>
-                    {resultadoIA.texto}
-                  </T>
-                </View>
-              )}
+          {ia && usuario?.rol === 'SUPERVISOR' && ia.monthlyBudgetUsd != null && (
+            <Fila
+              icono="wallet"
+              titulo="Gasto de IA este mes"
+              detalle="Al llegar al tope, la IA se apaga hasta el mes siguiente y todo sigue con plantillas."
+              derecha={<T v="subtitulo">{`US$ ${(ia.spentThisMonthUsd ?? 0).toFixed(2)} / ${ia.monthlyBudgetUsd.toFixed(2)}`}</T>}
+              ultimo
+            />
+          )}
+          {!MODO_LOCAL && (
+            <View style={{ marginTop: 8 }}>
+              <Boton titulo={probandoIA ? 'Consultando…' : 'Volver a consultar'} icono="refresh" variante="texto" onPress={consultarIA} deshabilitado={probandoIA} />
             </View>
           )}
         </Seccion>

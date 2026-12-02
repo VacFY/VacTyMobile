@@ -1,12 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { avisar } from '../lib/aviso';
-import { estadoDe } from '../lib/evaluar';
-import { useVacty } from '../lib/estado';
-import { configIA, etiquetaIA, explicarPronostico, type ExplicacionIA } from '../lib/ia';
-import { pronosticar, type NivelRiesgo, type Patron, type Pronostico as PronosticoCalc } from '../lib/predecir';
+import { mensajeError, useVacty } from '../lib/estado';
+import { explicarPrediccion, obtenerPrediccion, TEXTO_ORIGEN, type Explicacion, type NivelRiesgo, type Prediccion, type Procedimiento } from '../lib/inteligencia';
+import { MODO_LOCAL } from '../lib/local';
+import { pronosticar, type Pronostico as PronosticoLocal } from '../lib/predecir';
 import { F, useTema, type EstadoColor } from '../lib/theme';
 import type { PerfilVacuna } from '../lib/vacunas';
 import { Boton, Divisor, T, type IconName } from './ui';
@@ -17,50 +17,85 @@ type Props = {
   historial: { temperatura: number; ts: number }[];
 };
 
-/**
- * Huella del pronóstico que se envió a la IA. Sirve para saber si la explicación
- * sigue correspondiendo a los datos actuales. Ignora los cambios pequeños: el
- * sensor varía ±0,04 °C y menos de 2 min no cambian lo que hay que hacer.
- */
-function huella(q: PronosticoCalc): string {
-  const minutos = q.minutosAlLimite === null ? 'sin-limite' : Math.round(q.minutosAlLimite / 2);
-  return `${q.nivel}|${q.patron}|${minutos}`;
-}
+/** Lo que muestra la tarjeta, venga del servidor o (sin servidor) del cálculo en el celular. */
+type Vista = {
+  origen: 'servidor' | 'celular';
+  nivel: NivelRiesgo;
+  estimable: boolean;
+  titular: string;
+  detalle: string;
+  factores: string[];
+  recomendacion: string | null;
+  procedimiento: Procedimiento | null;
+};
+
+const REFRESCO_MS = 20_000;
 
 const META: Record<NivelRiesgo, { texto: string; color: EstadoColor; icono: IconName }> = {
-  bajo: { texto: 'Riesgo bajo', color: 'ok', icono: 'shield-checkmark' },
-  medio: { texto: 'Riesgo medio', color: 'precaucion', icono: 'warning' },
-  alto: { texto: 'Riesgo alto', color: 'alerta', icono: 'alert-circle' },
+  BAJO: { texto: 'Riesgo bajo', color: 'ok', icono: 'shield-checkmark' },
+  MEDIO: { texto: 'Riesgo medio', color: 'precaucion', icono: 'warning' },
+  ALTO: { texto: 'Riesgo alto', color: 'alerta', icono: 'alert-circle' },
 };
 
-const PATRON: Record<Patron, string> = {
-  calentamiento: 'Patron de calentamiento',
-  enfriamiento: 'Patron de enfriamiento',
-  oscilacion: 'Patron de oscilaciones',
-  estable: 'Patron estable',
-  'sin-datos': 'Sin datos suficientes',
+const PATRON: Record<string, string> = {
+  CALENTAMIENTO: 'La temperatura sube',
+  ENFRIAMIENTO: 'La temperatura baja',
+  OSCILACION: 'Oscilaciones como de aperturas',
+  ESTABLE: 'Temperatura estable',
+  SIN_DATOS: 'Sin datos suficientes',
 };
 
-function titular(p: PronosticoCalc): string {
-  if (p.patron === 'sin-datos') return 'Recolectando lecturas para pronosticar';
-  if (p.causa && p.minutosAlLimite === 0) return 'La temperatura ya esta fuera de rango';
-  if (p.minutosAlLimite !== null && p.minutosAlLimite <= 30) {
-    return `Posible salida de rango en ~${Math.max(1, Math.round(p.minutosAlLimite))} min`;
-  }
-  if (p.patron === 'calentamiento') return 'Calentamiento progresivo';
-  if (p.patron === 'enfriamiento') return 'Enfriamiento progresivo';
-  if (p.patron === 'oscilacion') return 'Oscilaciones compatibles con aperturas';
-  return 'Sin cambios de riesgo en los proximos minutos';
+function titular(estimable: boolean, fuera: boolean, minutos: number | null, patron: string): string {
+  if (!estimable) return 'Recolectando lecturas para pronosticar';
+  if (fuera) return 'La temperatura ya está fuera de rango';
+  if (minutos !== null && minutos <= 30) return `Posible salida de rango en ~${Math.max(1, Math.round(minutos))} min`;
+  if (patron === 'CALENTAMIENTO') return 'Calentamiento progresivo';
+  if (patron === 'ENFRIAMIENTO') return 'Enfriamiento progresivo';
+  if (patron === 'OSCILACION') return 'Oscilaciones compatibles con aperturas';
+  return 'Sin cambios de riesgo en los próximos minutos';
 }
 
-const suave = (t: ReturnType<typeof useTema>, c: EstadoColor) =>
-  c === 'ok' ? t.okSuave : c === 'precaucion' ? t.precaucionSuave : t.alertaSuave;
+function desdeServidor(p: Prediccion): Vista {
+  return {
+    origen: 'servidor',
+    nivel: p.level,
+    estimable: p.estimable,
+    titular: titular(p.estimable, p.outOfRange, p.minutesToLimit, p.pattern),
+    detalle: p.estimable ? `${PATRON[p.pattern]} · confianza ${Math.round(p.confidence * 100)}% · ${p.quality.points} lecturas` : (p.factors[0] ?? ''),
+    factores: p.estimable ? p.factors.slice(0, 2) : [],
+    recomendacion: null,
+    procedimiento: p.procedure,
+  };
+}
 
-export function Pronostico({ perfil, lectura, historial }: Props) {
+function desdeCelular(p: PronosticoLocal): Vista {
+  const estimable = p.patron !== 'sin-datos';
+  const patron = p.patron === 'sin-datos' ? 'SIN_DATOS' : p.patron.toUpperCase();
+  return {
+    origen: 'celular',
+    nivel: p.nivel.toUpperCase() as NivelRiesgo,
+    estimable,
+    titular: titular(estimable, !!p.causa && p.minutosAlLimite === 0, p.minutosAlLimite, patron),
+    detalle: estimable ? `${PATRON[patron]} · confianza ${Math.round(p.confianza * 100)}% · ${p.puntos} lecturas` : (p.factores[0] ?? ''),
+    factores: estimable ? p.factores.slice(0, 2) : [],
+    recomendacion: estimable ? p.recomendacion : null,
+    procedimiento: null,
+  };
+}
+
+const suave = (t: ReturnType<typeof useTema>, c: EstadoColor) => (c === 'ok' ? t.okSuave : c === 'precaucion' ? t.precaucionSuave : t.alertaSuave);
+
+/**
+ * VacTy Predict. El pronóstico lo calcula el backend con cada lectura (sin IA) y se refresca cada 20 s. Si el
+ * servidor no responde, se usa el mismo algoritmo en el celular con las lecturas que ya tiene. La IA solo explica
+ * el pronóstico cuando se pide, y la llamada la hace el servidor (la app no tiene ninguna clave).
+ */
+export function Pronostico({ perfil, historial }: Props) {
   const t = useTema();
   const insets = useSafeAreaInsets();
-  const { termo, lotes, vvm, cargarLecturas } = useVacty();
-  const cfg = configIA();
+  const { termo, url, cargarLecturas } = useVacty();
+  const contenedor = termo?.contenedor ?? null;
+  const [servidor, setServidor] = useState<Prediccion | null>(null);
   const [remoto, setRemoto] = useState<{ temperatura: number; ts: number }[]>([]);
   const cargarRef = useRef(cargarLecturas);
 
@@ -68,8 +103,28 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
     cargarRef.current = cargarLecturas;
   }, [cargarLecturas]);
 
-  // El historial local solo se llena con la app abierta. Para pronosticar al abrir,
-  // se completan los ultimos 15 minutos con las lecturas que ya guardo el servidor.
+  // Pronóstico del servidor.
+  useEffect(() => {
+    if (!contenedor || MODO_LOCAL) return;
+    let vivo = true;
+    const traer = () => {
+      obtenerPrediccion(url, contenedor)
+        .then((p) => {
+          if (vivo) setServidor(p);
+        })
+        .catch(() => {
+          if (vivo) setServidor(null);
+        });
+    };
+    traer();
+    const id = setInterval(traer, REFRESCO_MS);
+    return () => {
+      vivo = false;
+      clearInterval(id);
+    };
+  }, [contenedor, url]);
+
+  // Respaldo sin servidor: los últimos 15 minutos que ya guardó el servidor más lo recibido en vivo.
   useEffect(() => {
     let vivo = true;
     const traer = () => {
@@ -91,7 +146,7 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
       vivo = false;
       clearInterval(id);
     };
-  }, [termo?.contenedor]);
+  }, [contenedor]);
 
   const puntos = useMemo(() => {
     const m = new Map<number, { temperatura: number; ts: number }>();
@@ -100,35 +155,36 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
     return [...m.values()].sort((a, b) => a.ts - b.ts);
   }, [remoto, historial]);
 
-  // La ventana de 15 min se desliza sola: si el sensor deja de enviar, el pronóstico
-  // se degrada a "sin datos" en vez de quedarse congelado con un número viejo.
+  // La ventana de 15 min se desliza sola: si el sensor deja de enviar, el respaldo pasa a "sin datos".
   const [ahora, setAhora] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setAhora(Date.now()), 5000);
     return () => clearInterval(id);
   }, []);
 
-  const p = useMemo(() => pronosticar(puntos, perfil, ahora || undefined), [puntos, perfil, ahora]);
+  const local = useMemo(() => pronosticar(puntos, perfil, ahora || undefined), [puntos, perfil, ahora]);
+  // Al cambiar de termo no se muestra el pronóstico del anterior mientras llega el nuevo.
+  const vigente = servidor && servidor.contenedor === contenedor ? servidor : null;
+  const v = vigente ? desdeServidor(vigente) : desdeCelular(local);
+
   const [visible, setVisible] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
-  const [data, setData] = useState<ExplicacionIA | null>(null);
-  // Huella del pronóstico con el que se generó la explicación actual.
-  const [base, setBase] = useState('');
-  // Se consulta una sola vez a la vez: pulsar de nuevo solo reabre el resultado.
+  const [data, setData] = useState<Explicacion | null>(null);
   const enCurso = useRef(false);
   const visibleRef = useRef(false);
 
-  const color: EstadoColor | 'sub' = p.patron === 'sin-datos' ? 'sub' : META[p.nivel].color;
+  const color: EstadoColor | 'sub' = v.estimable ? META[v.nivel].color : 'sub';
   const colorHex = t[color];
-  const meta = p.patron === 'sin-datos' ? { texto: 'Sin datos', icono: 'time-outline' as IconName } : META[p.nivel];
-  // La explicación se generó con otro nivel, otro patrón u otra estimación.
-  const desactualizada = !!data && base !== '' && base !== huella(p);
+  const meta = v.estimable ? META[v.nivel] : { texto: 'Sin datos', icono: 'time-outline' as IconName };
+  // La explicación se generó con otro nivel de riesgo.
+  const desactualizada = !!data && data.level !== v.nivel;
+  const puedeExplicar = v.origen === 'servidor' && v.estimable;
 
-  const abrirHoja = () => {
+  const abrirHoja = useCallback(() => {
     visibleRef.current = true;
     setVisible(true);
-  };
+  }, []);
 
   const cerrar = () => {
     visibleRef.current = false;
@@ -136,32 +192,19 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
   };
 
   const consultar = async () => {
-    if (!cfg || enCurso.current) return;
+    if (!contenedor || enCurso.current) return;
     enCurso.current = true;
     setCargando(true);
     setError('');
     try {
-      const nombres = [...new Set(lotes.map((l) => l.vaccine.name))];
-      const r = await explicarPronostico({
-        termo: termo ? `Termo ${termo.contenedor}` : 'Termo',
-        vacunas: nombres.length ? nombres : ['Sin lotes registrados'],
-        min: perfil.min,
-        max: perfil.max,
-        temperatura: lectura?.temperatura ?? p.temperatura,
-        pronostico: p,
-        lotes: lotes
-          .filter((l) => estadoDe(l) !== 'vencido')
-          .slice(0, 6)
-          .map((l) => ({ vacuna: l.vaccine.name, lote: l.lotNumber, vence: l.expiryDate, vvm: vvm[l.id] })),
-      });
+      const r = await explicarPrediccion(url, contenedor);
       setData(r);
-      setBase(huella(p));
-      // Si el usuario cerró la hoja para seguir usando la app, se le avisa al terminar.
+      // Si se cerró la hoja para seguir usando la app, se avisa al terminar.
       if (!visibleRef.current) avisar('Explicación lista. Toca para verla.', abrirHoja);
     } catch (e) {
-      const texto = e instanceof Error ? e.message : 'No se pudo consultar la IA.';
+      const texto = mensajeError(e);
       setError(texto);
-      if (!visibleRef.current) avisar(`No se pudo consultar la IA: ${texto}`);
+      if (!visibleRef.current) avisar(`No se pudo explicar el pronóstico: ${texto}`);
     } finally {
       enCurso.current = false;
       setCargando(false);
@@ -169,8 +212,7 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
   };
 
   const abrir = () => {
-    // Sin pronóstico no hay nada que explicar: no gastamos una llamada a la IA.
-    if (!cfg || p.patron === 'sin-datos') return;
+    if (!puedeExplicar) return;
     abrirHoja();
     if (!data && !enCurso.current) void consultar();
   };
@@ -190,7 +232,7 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
                 paddingHorizontal: 8,
                 paddingVertical: 3,
                 borderRadius: 999,
-                backgroundColor: p.patron === 'sin-datos' ? t.superficieAlt : suave(t, META[p.nivel].color),
+                backgroundColor: v.estimable ? suave(t, META[v.nivel].color) : t.superficieAlt,
               }}
             >
               <Ionicons name={meta.icono} size={12} color={colorHex} />
@@ -198,59 +240,40 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
             </View>
           </View>
 
-          <T v="subtitulo" style={{ color: colorHex }}>
-            {titular(p)}
-          </T>
-
-          <T v="chico" c="sub">
-            {p.patron === 'sin-datos'
-              ? p.factores[0]
-              : `${PATRON[p.patron]} · confianza ${Math.round(p.confianza * 100)}% · ${p.puntos} lecturas`}
-          </T>
-
-          {p.factores.slice(0, 2).map((f) => (
-            <T key={f} v="chico" c="sub">
-              • {f}
-            </T>
+          <T v="subtitulo" style={{ color: colorHex }}>{v.titular}</T>
+          {!!v.detalle && <T v="chico" c="sub">{v.detalle}</T>}
+          {v.factores.map((f) => (
+            <T key={f} v="chico" c="sub">• {f}</T>
           ))}
 
-          {p.patron !== 'sin-datos' && (
+          {v.procedimiento && (
             <T v="cuerpo" c="sub" style={{ marginTop: 2 }}>
-              {p.recomendacion}
+              {v.procedimiento.text}
+              {!v.procedimiento.approved && <Text style={{ fontFamily: F.semi }}> (sugerencia en borrador, aún no aprobada)</Text>}
             </T>
           )}
+          {!!v.recomendacion && <T v="cuerpo" c="sub" style={{ marginTop: 2 }}>{v.recomendacion}</T>}
+          {v.origen === 'celular' && v.estimable && <T v="chico" c="sub">Calculado en el celular: el servidor no respondió.</T>}
 
           <View style={{ height: 4 }} />
-          {p.patron === 'sin-datos' ? (
-            <T v="chico" c="sub">
-              La explicación con IA necesita lecturas del sensor. En cuanto lleguen, estará disponible.
-            </T>
-          ) : cfg ? (
+          {!v.estimable ? (
+            <T v="chico" c="sub">La explicación necesita lecturas del sensor. En cuanto lleguen, estará disponible.</T>
+          ) : puedeExplicar ? (
             <Boton
-              titulo={
-                cargando
-                  ? 'Generando explicación…'
-                  : data
-                    ? desactualizada
-                      ? 'Ver explicación (desactualizada)'
-                      : 'Ver explicación'
-                    : 'Explicar con IA'
-              }
+              titulo={cargando ? 'Generando explicación…' : data ? (desactualizada ? 'Ver explicación (desactualizada)' : 'Ver explicación') : 'Explicar el pronóstico'}
               icono="sparkles"
               variante="texto"
               onPress={abrir}
             />
           ) : (
-            <T v="chico" c="sub">
-              IA opcional: configura una clave en .env para explicar este pronóstico.
-            </T>
+            <T v="chico" c="sub">La explicación necesita conexión con el servidor.</T>
           )}
         </View>
       </View>
 
       <Modal visible={visible} transparent animationType="slide" onRequestClose={cerrar}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' }}>
-          <Pressable style={{ flex: 1 }} onPress={cerrar} />
+          <Pressable style={{ flex: 1 }} onPress={cerrar} accessibilityLabel="Cerrar" />
           <View
             style={{
               backgroundColor: t.bg,
@@ -266,14 +289,17 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <Ionicons name="sparkles" size={20} color={t.esOscuro ? t.primario : '#C9A400'} />
-                <T v="titulo" style={{ flex: 1 }}>
-                  Explicacion de VacTy
-                </T>
-                <Pressable onPress={cerrar} hitSlop={12}>
+                <T v="titulo" style={{ flex: 1 }}>Por qué este riesgo</T>
+                <Pressable onPress={cerrar} hitSlop={12} accessibilityLabel="Cerrar">
                   <Ionicons name="close" size={24} color={t.sub} />
                 </Pressable>
               </View>
-              {cfg && <T v="chico" c="sub">{etiquetaIA(cfg)}</T>}
+              {data && (
+                <T v="chico" c="sub">
+                  {TEXTO_ORIGEN[data.generatedBy]}
+                  {data.model ? ` · ${data.model}` : ''}
+                </T>
+              )}
               <Divisor />
 
               {cargando && (
@@ -289,10 +315,8 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
               {!!error && (
                 <View style={{ gap: 8 }}>
                   <T v="cuerpo" c="alerta">{error}</T>
-                  <T v="chico" c="sub">El pronóstico local sigue disponible aunque la IA falle.</T>
-                  {!cargando && (
-                    <Boton titulo="Reintentar" icono="refresh" variante="texto" onPress={consultar} />
-                  )}
+                  <T v="chico" c="sub">El pronóstico sigue disponible aunque la explicación falle.</T>
+                  {!cargando && <Boton titulo="Reintentar" icono="refresh" variante="texto" onPress={consultar} />}
                 </View>
               )}
 
@@ -301,44 +325,48 @@ export function Pronostico({ perfil, lectura, historial }: Props) {
                   {desactualizada && !cargando && (
                     <View style={{ flexDirection: 'row', gap: 10, backgroundColor: t.superficieAlt, borderRadius: 14, padding: 14 }}>
                       <Ionicons name="alert-circle" size={18} color={t.precaucion} />
-                      <T v="chico" c="precaucion" style={{ flex: 1 }}>
+                      <T v="chico" c="texto" style={{ flex: 1 }}>
                         El pronóstico cambió desde esta explicación. Actualízala para que coincida con los datos actuales.
                       </T>
                     </View>
                   )}
+                  {!!data.aiMessage && <T v="chico" c="sub">Sin IA: {data.aiMessage}</T>}
 
-                  <T v="cuerpo">{data.resumen}</T>
+                  <T v="cuerpo">{data.summary}</T>
 
-                  {data.pasos.length > 0 && (
+                  {data.steps.length > 0 && (
                     <View style={{ gap: 8 }}>
-                      <T v="etiqueta" c="sub">Pasos</T>
-                      {data.pasos.map((paso, i) => (
+                      <T v="etiqueta" c="sub">Qué hacer</T>
+                      {data.steps.map((paso, i) => (
                         <View key={`${i}-${paso}`} style={{ flexDirection: 'row', gap: 10 }}>
-                          <Text style={{ fontFamily: F.bold, fontSize: 14, color: t.esOscuro ? t.primario : '#C9A400' }}>{i + 1}</Text>
+                          <Text style={{ fontFamily: F.bold, fontSize: 14, color: t.esOscuro ? t.primario : '#8A6E00' }}>{i + 1}</Text>
                           <T v="cuerpo" style={{ flex: 1 }}>{paso}</T>
                         </View>
                       ))}
                     </View>
                   )}
 
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Ionicons name={data.requiereSupervisor ? 'people' : 'checkmark-circle'} size={18} color={data.requiereSupervisor ? t.precaucion : t.ok} />
-                    <T v="chico" c={data.requiereSupervisor ? 'precaucion' : 'ok'} style={{ flex: 1 }}>
-                      {data.requiereSupervisor
-                        ? 'Requiere validacion del responsable de cadena de frio.'
-                        : 'No requiere escalar segun el protocolo.'}
-                    </T>
-                  </View>
+                  {data.requiresSupervisor && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Ionicons name="people" size={18} color={t.alerta} />
+                      <T v="chico" c="alerta" style={{ flex: 1 }}>Avisa al responsable de cadena de frío.</T>
+                    </View>
+                  )}
 
-                  <T v="chico" c="sub">Fuente: {data.fuente}</T>
+                  {data.procedure && (
+                    <T v="chico" c="sub">
+                      Procedimiento {data.procedure.code} v{data.procedure.version}
+                      {data.procedure.approved ? ' (aprobado)' : ' (borrador: aún no aprobado por el personal de salud)'}
+                    </T>
+                  )}
 
                   <View style={{ backgroundColor: t.superficieAlt, borderRadius: 14, padding: 14 }}>
-                    <T v="chico" c="sub">{data.aviso}</T>
+                    <T v="chico" c="sub">{data.disclaimer}</T>
                   </View>
 
                   {!cargando && (
                     <Boton
-                      titulo={desactualizada ? 'Actualizar explicación' : 'Generar otra explicación'}
+                      titulo={desactualizada ? 'Actualizar explicación' : 'Explicar de nuevo'}
                       icono="refresh"
                       variante={desactualizada ? 'primario' : 'texto'}
                       onPress={consultar}

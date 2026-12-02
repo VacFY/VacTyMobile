@@ -45,6 +45,7 @@ const TIPO: Record<AlertaServidor['type'], string> = {
   INVALID_READING: 'Lectura inválida del sensor',
   LOT_EXPIRING: 'Lote por vencer',
   LOT_EXPIRED: 'Lote vencido',
+  RISK_FORECAST: 'Riesgo de salida de rango',
 };
 
 async function crearCanales(l: Lib) {
@@ -68,7 +69,8 @@ function mostrarAlerta(a: AlertaServidor) {
   if (!lib) return;
   lib.default.displayNotification({
     id: `alerta-${a.id}`,
-    title: `${a.severity === 'CRITICAL' ? 'CRÍTICA: ' : 'Alerta: '}${a.title || TIPO[a.type] || 'Alerta'}`,
+    // El aviso preventivo no es una alerta de temperatura: se anuncia como pronóstico y sin sonido insistente.
+    title: `${a.type === 'RISK_FORECAST' ? 'Pronóstico: ' : a.severity === 'CRITICAL' ? 'CRÍTICA: ' : 'Alerta: '}${a.title || TIPO[a.type] || 'Alerta'}`,
     body: a.message,
     android: {
       smallIcon: 'ic_notification',
@@ -77,7 +79,7 @@ function mostrarAlerta(a: AlertaServidor) {
       category: lib.AndroidCategory.ALARM,
       // Android 7 no tiene canales: sin esto no aparece como ventana emergente.
       importance: lib.AndroidImportance.HIGH,
-      loopSound: insistente(a),
+      loopSound: a.type !== 'RISK_FORECAST' && insistente(a),
       style: { type: lib.AndroidStyle.BIGTEXT, text: a.message },
       timestamp: Date.parse(a.startedAt) || Date.now(),
       showTimestamp: true,

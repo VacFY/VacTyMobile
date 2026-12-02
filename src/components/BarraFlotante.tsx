@@ -12,6 +12,7 @@ type Props = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 const ICONOS: Record<string, { icono: string; titulo: string }> = {
   index: { icono: 'water', titulo: 'Monitor' },
   historial: { icono: 'pulse', titulo: 'Historial' },
+  incidentes: { icono: 'document-text', titulo: 'Incidentes' },
   lotes: { icono: 'medkit', titulo: 'Lotes' },
   ajustes: { icono: 'options', titulo: 'Ajustes' },
 };
@@ -26,7 +27,7 @@ function Item({ activo, nombre, onPress }: { activo: boolean; nombre: string; on
   const reposo = t.esOscuro ? 'rgba(255,244,214,0.55)' : 'rgba(255,244,214,0.6)';
   return (
     <Pressable onPress={onPress} hitSlop={6}>
-      <Animated.View style={{ height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, overflow: 'hidden', width: a.interpolate({ inputRange: [0, 1], outputRange: [48, 62 + info.titulo.length * 8.6] }), backgroundColor: a.interpolate({ inputRange: [0, 1], outputRange: ['rgba(255,222,89,0)', 'rgba(255,222,89,1)'] }) }}>
+      <Animated.View style={{ height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, overflow: 'hidden', width: a.interpolate({ inputRange: [0, 1], outputRange: [44, 58 + info.titulo.length * 8.6] }), backgroundColor: a.interpolate({ inputRange: [0, 1], outputRange: ['rgba(255,222,89,0)', 'rgba(255,222,89,1)'] }) }}>
         <Ionicons name={(activo ? info.icono : `${info.icono}-outline`) as IconName} size={22} color={activo ? '#390f07' : reposo} />
         <Animated.Text numberOfLines={1} style={{ fontFamily: F.bold, fontSize: 14, color: '#390f07', opacity: a, width: a.interpolate({ inputRange: [0, 1], outputRange: [0, info.titulo.length * 8.6] }) }}>
           {info.titulo}
@@ -42,7 +43,7 @@ export function BarraFlotante({ state, navigation }: Props) {
   const insets = useSafeAreaInsets();
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: Math.max(insets.bottom, 12) + 4, alignItems: 'center' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 8, borderRadius: 40, backgroundColor: t.esOscuro ? '#2F130B' : '#390f07', shadowColor: '#000', shadowOpacity: 0.28, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, padding: 6, borderRadius: 40, backgroundColor: t.esOscuro ? '#2F130B' : '#390f07', shadowColor: '#000', shadowOpacity: 0.28, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 10 }}>
         {state.routes.map((r, i) => (
           <Item
             key={r.key}

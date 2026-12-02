@@ -3,7 +3,15 @@ import { leerCredenciales } from './sesion';
 
 export type Lectura = { temperatura: number; humedad: number; ts: number };
 
-export type TipoAlerta = 'OUT_OF_RANGE' | 'RAPID_CHANGE' | 'SENSOR_OFFLINE' | 'INVALID_READING' | 'LOT_EXPIRING' | 'LOT_EXPIRED';
+export type TipoAlerta =
+  | 'OUT_OF_RANGE'
+  | 'RAPID_CHANGE'
+  | 'SENSOR_OFFLINE'
+  | 'INVALID_READING'
+  | 'LOT_EXPIRING'
+  | 'LOT_EXPIRED'
+  /** Aviso preventivo de VacTy Intelligence: la temperatura sigue en rango pero va hacia el límite. */
+  | 'RISK_FORECAST';
 
 export type AlertaServidor = {
   id: number;
@@ -85,9 +93,10 @@ export const nombreTermo = (t: Pick<Termo, 'nombre' | 'contenedor'>) => t.nombre
 
 const limpiar = (u: string) => u.trim().replace(/\/$/, '');
 
-async function pedir<T>(base: string, ruta: string, init: RequestInit = {}): Promise<T> {
+/** Llamada al backend. `esperaMs`: las tareas con IA (explicar, preguntar, analizar, informar) tardan más. */
+export async function pedir<T>(base: string, ruta: string, init: RequestInit = {}, esperaMs = 15000): Promise<T> {
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 15000);
+  const t = setTimeout(() => ctrl.abort(), esperaMs);
   try {
     const r = await fetch(`${limpiar(base)}${ruta}`, {
       ...init,
@@ -159,6 +168,13 @@ export const reconocerAlerta = (base: string, id: number) =>
 
 /** Las de vencimiento de lotes se avisan sin sirena ni vibracion fuerte. */
 export const esDeLote = (a: Pick<AlertaServidor, 'type'>) => a.type === 'LOT_EXPIRING' || a.type === 'LOT_EXPIRED';
+
+/** Aviso preventivo del pronostico: tampoco suena la sirena (la temperatura aun esta en rango). */
+export const esPreventiva = (a: Pick<AlertaServidor, 'type'>) => a.type === 'RISK_FORECAST';
+
+/** Alertas de temperatura o del sensor que se pueden investigar como incidente. */
+export const esInvestigable = (a: Pick<AlertaServidor, 'type'>) =>
+  a.type === 'OUT_OF_RANGE' || a.type === 'RAPID_CHANGE' || a.type === 'SENSOR_OFFLINE' || a.type === 'INVALID_READING';
 
 // ---- Vacunas y lotes
 export const listarVacunas = (base: string) => pedir<Vacuna[]>(base, '/api/v1/vaccines');
