@@ -124,7 +124,7 @@ export default function Ajustes() {
       </Aparecer>
 
       <Aparecer i={1}>
-        <Seccion titulo="Inteligencia artificial">
+        <Seccion titulo="VacTy Intelligence">
           <Fila
             icono="sparkles"
             titulo={MODO_LOCAL ? 'No disponible en modo local' : ia ? (ia.aiEnabled ? `Activa · ${ia.model}` : 'Apagada en el servidor') : probandoIA ? 'Consultando…' : 'Sin respuesta del servidor'}
@@ -133,7 +133,7 @@ export default function Ajustes() {
                 ? 'La IA funciona desde el servidor'
                 : ia
                   ? ia.aiEnabled
-                    ? 'Explica el pronóstico, pregunta en los incidentes y redacta informes. No decide sobre las vacunas.'
+                    ? 'Explica VacTy Predict, pregunta en VacTy Incident y redacta VacTy Report. No decide sobre las vacunas.'
                     : `${ia.reason ?? 'Desactivada.'} Todo funciona con plantillas.`
                   : errorIA || 'La IA vive en el servidor: la app no guarda ninguna clave.'
             }

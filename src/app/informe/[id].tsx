@@ -66,7 +66,7 @@ export default function InformePantalla() {
   return (
     <Pantalla
       titulo={`Informe · termo ${informe.report.contenedor}`}
-      subtitulo={`${m['periodo.desde'] ?? ''} – ${m['periodo.hasta'] ?? ''} · ${informe.report.status === 'APROBADO' ? 'Aprobado' : 'Borrador'} · v${informe.version.version}`}
+      subtitulo={`VacTy Report · ${m['periodo.desde'] ?? ''} – ${m['periodo.hasta'] ?? ''} · ${informe.report.status === 'APROBADO' ? 'Aprobado' : 'Borrador'} · v${informe.version.version}`}
       atras
       onRefresh={cargar}
     >

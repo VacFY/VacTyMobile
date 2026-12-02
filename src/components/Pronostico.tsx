@@ -4,7 +4,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { avisar } from '../lib/aviso';
 import { mensajeError, useVacty } from '../lib/estado';
-import { explicarPrediccion, obtenerPrediccion, TEXTO_ORIGEN, type Explicacion, type NivelRiesgo, type Prediccion, type Procedimiento } from '../lib/inteligencia';
+import { explicarPrediccion, obtenerPrediccion, TEXTO_ORIGEN, titularPronostico, type Explicacion, type NivelRiesgo, type Prediccion, type Procedimiento } from '../lib/inteligencia';
 import { MODO_LOCAL } from '../lib/local';
 import { pronosticar, type Pronostico as PronosticoLocal } from '../lib/predecir';
 import { F, useTema, type EstadoColor } from '../lib/theme';
@@ -45,22 +45,12 @@ const PATRON: Record<string, string> = {
   SIN_DATOS: 'Sin datos suficientes',
 };
 
-function titular(estimable: boolean, fuera: boolean, minutos: number | null, patron: string): string {
-  if (!estimable) return 'Recolectando lecturas para pronosticar';
-  if (fuera) return 'La temperatura ya está fuera de rango';
-  if (minutos !== null && minutos <= 30) return `Posible salida de rango en ~${Math.max(1, Math.round(minutos))} min`;
-  if (patron === 'CALENTAMIENTO') return 'Calentamiento progresivo';
-  if (patron === 'ENFRIAMIENTO') return 'Enfriamiento progresivo';
-  if (patron === 'OSCILACION') return 'Oscilaciones compatibles con aperturas';
-  return 'Sin cambios de riesgo en los próximos minutos';
-}
-
 function desdeServidor(p: Prediccion): Vista {
   return {
     origen: 'servidor',
     nivel: p.level,
     estimable: p.estimable,
-    titular: titular(p.estimable, p.outOfRange, p.minutesToLimit, p.pattern),
+    titular: titularPronostico(p.estimable, p.outOfRange, p.minutesToLimit, p.pattern),
     detalle: p.estimable ? `${PATRON[p.pattern]} · confianza ${Math.round(p.confidence * 100)}% · ${p.quality.points} lecturas` : (p.factors[0] ?? ''),
     factores: p.estimable ? p.factors.slice(0, 2) : [],
     recomendacion: null,
@@ -75,7 +65,7 @@ function desdeCelular(p: PronosticoLocal): Vista {
     origen: 'celular',
     nivel: p.nivel.toUpperCase() as NivelRiesgo,
     estimable,
-    titular: titular(estimable, !!p.causa && p.minutosAlLimite === 0, p.minutosAlLimite, patron),
+    titular: titularPronostico(estimable, !!p.causa && p.minutosAlLimite === 0, p.minutosAlLimite, patron),
     detalle: estimable ? `${PATRON[patron]} · confianza ${Math.round(p.confianza * 100)}% · ${p.puntos} lecturas` : (p.factores[0] ?? ''),
     factores: estimable ? p.factores.slice(0, 2) : [],
     recomendacion: estimable ? p.recomendacion : null,

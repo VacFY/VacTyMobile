@@ -167,7 +167,7 @@ export default function Monitor() {
             icono="calendar"
             color={jornada ? 'ok' : undefined}
             titulo={jornada ? `Jornada abierta · ${jornada.establecimiento}` : 'Abrir jornada de vacunación'}
-            detalle={jornada ? 'Toca para registrar las dosis y cerrarla' : 'Al cerrarla sale el informe del día'}
+            detalle={jornada ? 'Toca para registrar las dosis y cerrarla' : 'Al cerrarla, VacTy Report arma el informe del día'}
             onPress={() => router.push('/jornada')}
             ultimo
           />

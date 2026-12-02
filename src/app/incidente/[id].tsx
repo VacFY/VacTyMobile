@@ -216,7 +216,7 @@ export default function Incidente() {
   return (
     <Pantalla
       titulo={`Incidente #${inc.id}`}
-      subtitulo={`${TEXTO_CAUSA[inc.cause]} · termo ${inc.contenedor} · ${TEXTO_ESTADO[inc.status]} · ${hace(inc.startedAt)}`}
+      subtitulo={`VacTy Incident · ${TEXTO_CAUSA[inc.cause]} · termo ${inc.contenedor} · ${TEXTO_ESTADO[inc.status]} · ${hace(inc.startedAt)}`}
       atras
       onRefresh={recargar}
     >

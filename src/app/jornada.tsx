@@ -124,7 +124,7 @@ export default function JornadaPantalla() {
   };
 
   return (
-    <Pantalla titulo="Jornada" subtitulo={`Termo ${termo.contenedor}`} atras onRefresh={cargar}>
+    <Pantalla titulo="Jornada" subtitulo={`VacTy Report · termo ${termo.contenedor}`} atras onRefresh={cargar}>
       {aviso && <T v="cuerpo" c={aviso.color}>{aviso.texto}</T>}
 
       {abierta ? (

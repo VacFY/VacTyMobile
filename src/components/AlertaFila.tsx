@@ -29,7 +29,7 @@ export function AlertaFila({ a, onReconocer, onInvestigar, ultimo }: { a: Alerta
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           {a.status === 'ACTIVE' && <Punto color={color} pulso />}
           <Text style={{ fontFamily: F.bold, fontSize: 16, color, flex: 1 }}>
-            {preventiva && !resuelta ? 'Pronóstico · ' : a.severity === 'CRITICAL' && !resuelta ? 'Crítica · ' : ''}
+            {preventiva && !resuelta ? 'VacTy Predict · ' : a.severity === 'CRITICAL' && !resuelta ? 'Crítica · ' : ''}
             {a.title || TITULO[a.type] || 'Alerta'}
           </Text>
           <T v="chico" c="sub">{ESTADO[a.status]}</T>
@@ -47,7 +47,7 @@ export function AlertaFila({ a, onReconocer, onInvestigar, ultimo }: { a: Alerta
           )}
           {onInvestigar && esInvestigable(a) && (
             <Pressable onPress={() => onInvestigar(a)} hitSlop={10} style={{ alignSelf: 'flex-start', marginTop: 6, borderBottomWidth: 2, borderBottomColor: t.borde }}>
-              <Text style={{ fontFamily: F.bold, fontSize: 14, color: t.texto }}>Investigar</Text>
+              <Text style={{ fontFamily: F.bold, fontSize: 14, color: t.texto }}>Investigar con VacTy Incident</Text>
             </Pressable>
           )}
         </View>

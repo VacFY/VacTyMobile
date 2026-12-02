@@ -7,17 +7,17 @@ decide si una vacuna se usa o se descarta.
 
 ## Qué hace la app
 
-| Pantalla | Qué muestra | Endpoints |
-|---|---|---|
-| Monitor → **VacTy Predict** | Riesgo (bajo, medio o alto), patrón, minutos al límite si la tendencia sigue, procedimiento sugerido (marcado como borrador si no está aprobado) | `GET /api/v1/intelligence/predictions/{termo}` cada 20 s |
-| Monitor → **Explicar el pronóstico** | Explicación en lenguaje sencillo, pasos y aviso fijo. Dice si la redactó la IA o una plantilla | `POST /api/v1/intelligence/predictions/{termo}/explanation` |
-| Monitor → alerta **Aviso preventivo** (`RISK_FORECAST`) | El pronóstico indica una posible salida de rango. Vibra corto y no usa la sirena | `/ws/alerts` |
-| Monitor → **Investigar** (en alertas de temperatura o sensor) | Abre o recupera el expediente del incidente | `POST /api/v1/intelligence/incidents` |
-| Pestaña **Incidentes** | Incidentes de mis termos: por investigar, en revisión o todos | `GET /api/v1/intelligence/incidents` |
-| **Incidente** | Hechos calculados, lotes potencialmente expuestos, preguntas (Sí/No/No sé, opciones o texto), acciones, análisis con hipótesis **no confirmadas** y envío a revisión | `/incidents/{id}`, `/questions/next`, `/answers`, `/evidence`, `/analysis`, `/submit` |
-| Monitor → **Jornada** | Abrir la jornada, contar las dosis por vacuna, cerrarla y generar su informe | `/api/v1/jornadas`, `POST /api/v1/intelligence/reports` |
-| **Informe** | Cifras del sistema, secciones y pendientes. Se corrige y se aprueba en el panel web | `GET /api/v1/intelligence/reports/{id}` |
-| Ajustes → **Inteligencia artificial** | Si la IA está activa en el servidor y con qué modelo; el supervisor ve además el gasto del mes | `GET /api/v1/intelligence/status` |
+La pestaña **Intelligence** (ícono de chispa) reúne los tres módulos, numerados en el orden en que acompañan a la
+vacunación. Cada uno muestra su paso, su nombre y la pregunta que responde.
+
+| Módulo | Pregunta | Dónde | Endpoints |
+|---|---|---|---|
+| **1 Antes · VacTy Predict** | ¿El termo va a salir de rango? | Intelligence (resumen en una línea) y **Monitor** (riesgo bajo, medio o alto, patrón, minutos al límite, procedimiento sugerido marcado como borrador si no está aprobado, y **Explicar el pronóstico**). El aviso preventivo `RISK_FORECAST` llega como "VacTy Predict · …", vibra corto y no usa la sirena | `GET /api/v1/intelligence/predictions/{termo}` cada 20 s, `POST …/explanation`, `/ws/alerts` |
+| **2 Durante · VacTy Incident** | ¿Qué pasó cuando salió de rango? | Intelligence: incidentes por investigar, en revisión o todos. **Investigar con VacTy Incident** en las alertas de temperatura o sensor del Monitor abre el expediente: hechos calculados, lotes potencialmente expuestos, preguntas (Sí/No/No sé, opciones o texto), acciones, análisis con hipótesis **no confirmadas** y envío a revisión | `/incidents`, `/incidents/{id}`, `/questions/next`, `/answers`, `/evidence`, `/analysis`, `/submit` |
+| **3 Después · VacTy Report** | ¿Cómo fue la jornada? | Intelligence y Monitor → **Jornada**: abrirla, contar las dosis por vacuna, cerrarla y generar su informe. **Informe**: cifras del sistema, secciones y pendientes (se corrige y se aprueba en el panel web) | `/api/v1/jornadas`, `POST /api/v1/intelligence/reports`, `GET …/reports/{id}` |
+
+En **Ajustes → VacTy Intelligence** se ve si la IA está activa en el servidor y con qué modelo; el supervisor ve además
+el gasto del mes (`GET /api/v1/intelligence/status`).
 
 ## Sin conexión o sin IA
 
@@ -46,7 +46,7 @@ de incidentes, jornadas e informes indican que necesitan el servidor.
 
 1. `npx tsc --noEmit` y `npx expo lint`.
 2. Con el backend nuevo, abre Ajustes: debe decir "Activa · claude-opus-5-5" (o "Apagada" y el motivo).
-3. En el Monitor, espera unos minutos de lecturas y toca **Explicar el pronóstico**.
-4. Publica 3 lecturas fuera de rango: la alerta trae **Investigar**; responde las preguntas, pide el análisis y envía
-   el expediente a revisión.
-5. Abre y cierra una jornada y genera su informe.
+3. En el Monitor, espera unos minutos de lecturas y toca **Explicar el pronóstico** (VacTy Predict).
+4. Publica 3 lecturas fuera de rango: la alerta trae **Investigar con VacTy Incident**; responde las preguntas, pide el
+   análisis y envía el expediente a revisión. El incidente aparece en la pestaña Intelligence.
+5. Abre y cierra una jornada y genera su informe (VacTy Report).

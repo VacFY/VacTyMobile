@@ -9,10 +9,11 @@ import type { IconName } from './ui';
 
 type Props = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-const ICONOS: Record<string, { icono: string; titulo: string }> = {
+/** `ancho`: ancho del texto cuando la estimación por letras se pasa (palabras con muchas letras angostas). */
+const ICONOS: Record<string, { icono: string; titulo: string; ancho?: number; etiqueta?: string }> = {
   index: { icono: 'water', titulo: 'Monitor' },
   historial: { icono: 'pulse', titulo: 'Historial' },
-  incidentes: { icono: 'document-text', titulo: 'Incidentes' },
+  intelligence: { icono: 'sparkles', titulo: 'Intelligence', ancho: 90, etiqueta: 'VacTy Intelligence' },
   lotes: { icono: 'medkit', titulo: 'Lotes' },
   ajustes: { icono: 'options', titulo: 'Ajustes' },
 };
@@ -25,11 +26,12 @@ function Item({ activo, nombre, onPress }: { activo: boolean; nombre: string; on
   }, [activo, a]);
   const info = ICONOS[nombre] ?? { icono: 'ellipse', titulo: nombre };
   const reposo = t.esOscuro ? 'rgba(255,244,214,0.55)' : 'rgba(255,244,214,0.6)';
+  const anchoTexto = info.ancho ?? info.titulo.length * 8.6;
   return (
-    <Pressable onPress={onPress} hitSlop={6}>
-      <Animated.View style={{ height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, overflow: 'hidden', width: a.interpolate({ inputRange: [0, 1], outputRange: [44, 58 + info.titulo.length * 8.6] }), backgroundColor: a.interpolate({ inputRange: [0, 1], outputRange: ['rgba(255,222,89,0)', 'rgba(255,222,89,1)'] }) }}>
+    <Pressable onPress={onPress} hitSlop={6} accessibilityRole="tab" accessibilityLabel={info.etiqueta ?? info.titulo} accessibilityState={{ selected: activo }}>
+      <Animated.View style={{ height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, overflow: 'hidden', width: a.interpolate({ inputRange: [0, 1], outputRange: [44, 58 + anchoTexto] }), backgroundColor: a.interpolate({ inputRange: [0, 1], outputRange: ['rgba(255,222,89,0)', 'rgba(255,222,89,1)'] }) }}>
         <Ionicons name={(activo ? info.icono : `${info.icono}-outline`) as IconName} size={22} color={activo ? '#390f07' : reposo} />
-        <Animated.Text numberOfLines={1} style={{ fontFamily: F.bold, fontSize: 14, color: '#390f07', opacity: a, width: a.interpolate({ inputRange: [0, 1], outputRange: [0, info.titulo.length * 8.6] }) }}>
+        <Animated.Text numberOfLines={1} style={{ fontFamily: F.bold, fontSize: 14, color: '#390f07', opacity: a, width: a.interpolate({ inputRange: [0, 1], outputRange: [0, anchoTexto] }) }}>
           {info.titulo}
         </Animated.Text>
       </Animated.View>

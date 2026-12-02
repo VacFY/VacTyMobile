@@ -70,7 +70,7 @@ function mostrarAlerta(a: AlertaServidor) {
   lib.default.displayNotification({
     id: `alerta-${a.id}`,
     // El aviso preventivo no es una alerta de temperatura: se anuncia como pronóstico y sin sonido insistente.
-    title: `${a.type === 'RISK_FORECAST' ? 'Pronóstico: ' : a.severity === 'CRITICAL' ? 'CRÍTICA: ' : 'Alerta: '}${a.title || TIPO[a.type] || 'Alerta'}`,
+    title: `${a.type === 'RISK_FORECAST' ? 'VacTy Predict: ' : a.severity === 'CRITICAL' ? 'CRÍTICA: ' : 'Alerta: '}${a.title || TIPO[a.type] || 'Alerta'}`,
     body: a.message,
     android: {
       smallIcon: 'ic_notification',

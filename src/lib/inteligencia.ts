@@ -249,3 +249,32 @@ export type EstadoIA = {
 };
 
 export const estadoIA = (base: string) => llamar<EstadoIA>(base, `${IA}/status`);
+
+// ---- Los tres módulos de VacTy Intelligence, en el orden en que acompañan a la vacunación
+export type ClaveModulo = 'predict' | 'incident' | 'report';
+
+export type Modulo = {
+  clave: ClaveModulo;
+  paso: 1 | 2 | 3;
+  momento: 'Antes' | 'Durante' | 'Después';
+  nombre: string;
+  /** La pregunta que responde, en palabras de quien vacuna. */
+  pregunta: string;
+};
+
+export const MODULOS: Record<ClaveModulo, Modulo> = {
+  predict: { clave: 'predict', paso: 1, momento: 'Antes', nombre: 'VacTy Predict', pregunta: '¿El termo va a salir de rango?' },
+  incident: { clave: 'incident', paso: 2, momento: 'Durante', nombre: 'VacTy Incident', pregunta: '¿Qué pasó cuando salió de rango?' },
+  report: { clave: 'report', paso: 3, momento: 'Después', nombre: 'VacTy Report', pregunta: '¿Cómo fue la jornada?' },
+};
+
+/** Frase principal del pronóstico de VacTy Predict (la misma en el Monitor y en Intelligence). */
+export function titularPronostico(estimable: boolean, fuera: boolean, minutos: number | null, patron: string): string {
+  if (!estimable) return 'Recolectando lecturas para pronosticar';
+  if (fuera) return 'La temperatura ya está fuera de rango';
+  if (minutos !== null && minutos <= 30) return `Posible salida de rango en ~${Math.max(1, Math.round(minutos))} min`;
+  if (patron === 'CALENTAMIENTO') return 'Calentamiento progresivo';
+  if (patron === 'ENFRIAMIENTO') return 'Enfriamiento progresivo';
+  if (patron === 'OSCILACION') return 'Oscilaciones compatibles con aperturas';
+  return 'Sin cambios de riesgo en los próximos minutos';
+}
